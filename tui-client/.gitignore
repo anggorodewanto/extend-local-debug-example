@@ -1,0 +1,11 @@
+# Binary
+tui-client
+
+# Environment files
+.env
+!.env.example
+
+# Go
+*.exe
+*.test
+*.out
