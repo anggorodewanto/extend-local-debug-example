@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"context"
+
 	tea "github.com/charmbracelet/bubbletea"
 
 	"tui-client/internal/client"
@@ -17,10 +19,12 @@ const (
 )
 
 type AppModel struct {
-	currentScreen screenState
-	session       *model.Session
-	authClient    *client.AuthClient
-	serviceClient *client.ServiceClient
+	currentScreen      screenState
+	session            *model.Session
+	authClient         *client.AuthClient
+	serviceClient      *client.ServiceClient
+	eventHandlerClient *client.EventHandlerClient
+	clientID           string
 
 	// Screen models
 	loginModel  screens.LoginModel
@@ -28,15 +32,17 @@ type AppModel struct {
 	resultModel screens.ResultModel
 }
 
-func NewAppModel(authClient *client.AuthClient, serviceClient *client.ServiceClient) AppModel {
+func NewAppModel(authClient *client.AuthClient, serviceClient *client.ServiceClient, eventHandlerClient *client.EventHandlerClient, clientID string) AppModel {
 	return AppModel{
-		currentScreen: screenLogin,
-		session:       model.NewSession(),
-		authClient:    authClient,
-		serviceClient: serviceClient,
-		loginModel:    screens.NewLoginModel(),
-		menuModel:     screens.NewMenuModel(),
-		resultModel:   screens.NewResultModel(),
+		currentScreen:      screenLogin,
+		session:            model.NewSession(),
+		authClient:         authClient,
+		serviceClient:      serviceClient,
+		eventHandlerClient: eventHandlerClient,
+		clientID:           clientID,
+		loginModel:         screens.NewLoginModel(),
+		menuModel:          screens.NewMenuModel(),
+		resultModel:        screens.NewResultModel(),
 	}
 }
 
@@ -55,7 +61,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Handle custom messages
 	switch msg := msg.(type) {
 	case LoginSuccessMsg:
-		m.session.Login(msg.Token, msg.Username)
+		m.session.Login(msg.Token, msg.Username, msg.UserID, msg.Namespace)
 		m.menuModel = m.menuModel.SetUsername(msg.Username)
 		m.currentScreen = screenMenu
 		return m, nil
@@ -69,6 +75,14 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case APIErrorMsg:
+		m.resultModel = m.resultModel.SetError(msg.Err)
+		return m, nil
+
+	case EventResponseMsg:
+		m.resultModel = m.resultModel.SetEventResponse(msg.Response)
+		return m, nil
+
+	case EventErrorMsg:
 		m.resultModel = m.resultModel.SetError(msg.Err)
 		return m, nil
 	}
@@ -113,6 +127,10 @@ func (m AppModel) updateMenu(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.resultModel = m.resultModel.SetLoading(true)
 				m.currentScreen = screenResult
 				return m, m.callHelloCmd()
+			case screens.ActionSendEvent:
+				m.resultModel = m.resultModel.SetLoading(true)
+				m.currentScreen = screenResult
+				return m, m.sendEventCmd()
 			case screens.ActionLogout:
 				m.session.Logout()
 				m.loginModel = m.loginModel.Reset()
@@ -161,7 +179,12 @@ func (m AppModel) loginCmd(username, password string) tea.Cmd {
 		if err != nil {
 			return LoginErrorMsg{Err: err}
 		}
-		return LoginSuccessMsg{Token: resp.AccessToken, Username: username}
+		return LoginSuccessMsg{
+			Token:     resp.AccessToken,
+			Username:  username,
+			UserID:    resp.UserID,
+			Namespace: resp.Namespace,
+		}
 	}
 }
 
@@ -172,5 +195,21 @@ func (m AppModel) callHelloCmd() tea.Cmd {
 			return APIErrorMsg{Err: err}
 		}
 		return APIResponseMsg{Response: resp}
+	}
+}
+
+func (m AppModel) sendEventCmd() tea.Cmd {
+	return func() tea.Msg {
+		ctx := context.Background()
+		err := m.eventHandlerClient.SendUserLoggedIn(ctx, m.session.UserID, m.session.Namespace, m.clientID)
+		if err != nil {
+			return EventErrorMsg{Err: err}
+		}
+		return EventResponseMsg{
+			Response: &model.EventResponse{
+				Success: true,
+				Message: "UserLoggedIn event sent successfully",
+			},
+		}
 	}
 }

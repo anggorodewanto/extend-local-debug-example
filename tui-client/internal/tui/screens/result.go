@@ -10,9 +10,10 @@ import (
 )
 
 type ResultModel struct {
-	response *model.HelloResponse
-	err      error
-	loading  bool
+	response      *model.HelloResponse
+	eventResponse *model.EventResponse
+	err           error
+	loading       bool
 }
 
 func NewResultModel() ResultModel {
@@ -58,6 +59,17 @@ func (m ResultModel) View() string {
 		b.WriteString(SuccessStyle.Render("API call successful!"))
 	}
 
+	if m.eventResponse != nil {
+		content := fmt.Sprintf("Result: %s", m.eventResponse.Message)
+		b.WriteString(BoxStyle.Render(content))
+		b.WriteString("\n\n")
+		if m.eventResponse.Success {
+			b.WriteString(SuccessStyle.Render("Event sent successfully!"))
+		} else {
+			b.WriteString(ErrorStyle.Render("Event failed to send"))
+		}
+	}
+
 	b.WriteString("\n\n")
 	b.WriteString(HelpStyle.Render("Press Enter or Backspace to return to menu"))
 
@@ -74,6 +86,15 @@ func (m ResultModel) SetResponse(response *model.HelloResponse) ResultModel {
 func (m ResultModel) SetError(err error) ResultModel {
 	m.err = err
 	m.response = nil
+	m.eventResponse = nil
+	m.loading = false
+	return m
+}
+
+func (m ResultModel) SetEventResponse(response *model.EventResponse) ResultModel {
+	m.eventResponse = response
+	m.response = nil
+	m.err = nil
 	m.loading = false
 	return m
 }
@@ -85,6 +106,7 @@ func (m ResultModel) SetLoading(loading bool) ResultModel {
 
 func (m ResultModel) Reset() ResultModel {
 	m.response = nil
+	m.eventResponse = nil
 	m.err = nil
 	m.loading = false
 	return m

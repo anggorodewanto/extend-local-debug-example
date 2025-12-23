@@ -11,6 +11,7 @@ type MenuAction int
 const (
 	ActionNone MenuAction = iota
 	ActionCallHello
+	ActionSendEvent
 	ActionLogout
 	ActionExit
 )
@@ -25,6 +26,7 @@ func NewMenuModel() MenuModel {
 	return MenuModel{
 		choices: []string{
 			"Call /v1/hello endpoint",
+			"Send UserLoggedIn Event",
 			"Logout",
 			"Exit",
 		},
@@ -84,8 +86,10 @@ func (m MenuModel) SelectedAction() MenuAction {
 	case 0:
 		return ActionCallHello
 	case 1:
-		return ActionLogout
+		return ActionSendEvent
 	case 2:
+		return ActionLogout
+	case 3:
 		return ActionExit
 	default:
 		return ActionNone
