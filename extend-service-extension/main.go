@@ -8,7 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"extend-custom-guild-service/pkg/service"
+	"extend-service-extension/pkg/service"
 	"fmt"
 	"log"
 	"log/slog"
@@ -23,7 +23,7 @@ import (
 
 	"github.com/go-openapi/loads"
 
-	"extend-custom-guild-service/pkg/common"
+	"extend-service-extension/pkg/common"
 
 	"github.com/AccelByte/accelbyte-go-sdk/services-api/pkg/repository"
 
@@ -42,7 +42,7 @@ import (
 	"google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/reflection"
 
-	pb "extend-custom-guild-service/pkg/pb"
+	pb "extend-service-extension/pkg/pb"
 
 	sdkAuth "github.com/AccelByte/accelbyte-go-sdk/services-api/pkg/utils/auth"
 	prometheusGrpc "github.com/grpc-ecosystem/go-grpc-prometheus"

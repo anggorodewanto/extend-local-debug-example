@@ -6,8 +6,8 @@ package service
 
 import (
 	"context"
-	"extend-custom-guild-service/pkg/common"
-	pb "extend-custom-guild-service/pkg/pb"
+	"extend-service-extension/pkg/common"
+	pb "extend-service-extension/pkg/pb"
 	"time"
 
 	"google.golang.org/grpc/metadata"
