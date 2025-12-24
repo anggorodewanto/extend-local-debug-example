@@ -1,0 +1,149 @@
+# Copyright (c) 2025 AccelByte Inc. All Rights Reserved.
+# This is licensed software from AccelByte Inc, for limitations
+# and restrictions contact your company contract manager.
+
+# ----------------------------------------
+# Stage 1: Protoc Code Generation
+# ----------------------------------------
+FROM --platform=$BUILDPLATFORM ubuntu:22.04 AS proto-builder
+
+# Avoid warnings by switching to noninteractive
+ENV DEBIAN_FRONTEND=noninteractive
+
+ARG PROTOC_VERSION=21.9
+ARG GO_VERSION=1.24.10
+
+# Configure apt and install packages
+RUN apt-get update \
+    && apt-get -y install --no-install-recommends \
+    build-essential \
+    ca-certificates \
+    git \
+    unzip \
+    wget \
+    && ARCH_SUFFIX=$(case "$(uname -m)" in \
+        x86_64) echo "x86_64" ;; \
+        aarch64) echo "aarch_64" ;; \
+        *) echo "x86_64" ;; \
+       esac) \
+    && GOARCH_SUFFIX=$(case "$(uname -m)" in \
+        x86_64) echo "amd64" ;; \
+        aarch64) echo "arm64" ;; \
+        *) echo "amd64" ;; \
+       esac) \
+    && wget -O protoc.zip https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/protoc-${PROTOC_VERSION}-linux-${ARCH_SUFFIX}.zip \
+    && unzip protoc.zip -d /usr/local \
+    && rm protoc.zip \
+    && chmod +x /usr/local/bin/protoc \
+    && wget -O go.tar.gz https://go.dev/dl/go${GO_VERSION}.linux-${GOARCH_SUFFIX}.tar.gz \
+    && tar -C /usr/local -xzf go.tar.gz \
+    && rm go.tar.gz \
+    && apt-get autoremove -y \
+    && apt-get clean -y \
+    && rm -rf /var/lib/apt/lists/*
+
+# Set up Go environment
+ENV GOROOT=/usr/local/go
+ENV GOPATH=/go
+ENV PATH=$GOPATH/bin:$GOROOT/bin:$PATH
+
+# Install protoc Go tools and plugins
+RUN go install google.golang.org/protobuf/cmd/protoc-gen-go@latest \
+    && go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@latest \
+    && go install github.com/grpc-ecosystem/grpc-gateway/v2/protoc-gen-grpc-gateway@latest \
+    && go install github.com/grpc-ecosystem/grpc-gateway/v2/protoc-gen-openapiv2@latest
+
+# Set working directory
+WORKDIR /build
+
+# Copy proto sources and generator script
+COPY proto.sh .
+COPY pkg/proto/ pkg/proto/
+
+# Generate protobuf files
+RUN chmod +x proto.sh && ./proto.sh
+
+# ----------------------------------------
+# Stage 2: gRPC Server Builder (Debug)
+# ----------------------------------------
+FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS builder
+
+ARG TARGETOS
+ARG TARGETARCH
+
+ARG GOOS=$TARGETOS
+ARG GOARCH=$TARGETARCH
+ARG CGO_ENABLED=0
+
+WORKDIR /build
+
+# Copy and download dependencies
+COPY go.mod go.sum ./
+RUN go mod download
+
+# Copy application code
+COPY . .
+
+# Copy generated protobuf files from stage 1
+COPY --from=proto-builder /build/pkg/pb pkg/pb
+
+# Build with debug symbols (-N disables optimizations, -l disables inlining)
+RUN go build -gcflags="all=-N -l" -o /app/server .
+
+# Install delve in builder stage for the target architecture
+RUN GOOS=$TARGETOS GOARCH=$TARGETARCH go install github.com/go-delve/delve/cmd/dlv@latest && \
+    cp /go/bin/${TARGETOS}_${TARGETARCH}/dlv /dlv 2>/dev/null || cp /go/bin/dlv /dlv
+
+# ----------------------------------------
+# Stage 3: Debug Runtime Container
+# ----------------------------------------
+FROM alpine:3.22
+
+ARG TARGETOS
+ARG TARGETARCH
+
+# Install required packages for debugging
+RUN apk add --no-cache \
+    openssh-server \
+    supervisor \
+    bash \
+    libc6-compat
+
+# SSH setup
+RUN mkdir -p /run/sshd /root/.ssh && \
+    ssh-keygen -A && \
+    sed -i 's/#PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && \
+    sed -i 's/#PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config && \
+    sed -i 's/#GatewayPorts.*/GatewayPorts yes/' /etc/ssh/sshd_config && \
+    sed -i 's/#AllowTcpForwarding.*/AllowTcpForwarding yes/' /etc/ssh/sshd_config && \
+    sed -i 's/AllowTcpForwarding no/AllowTcpForwarding yes/' /etc/ssh/sshd_config && \
+    echo "root:debug" | chpasswd
+
+# Set working directory
+WORKDIR /app
+RUN mkdir -p gateway/apidocs
+
+# Copy delve from builder
+COPY --from=builder /dlv /usr/local/bin/dlv
+
+# Copy api docs and binary
+COPY --from=proto-builder /build/gateway/apidocs gateway/apidocs
+COPY --from=builder /app/server server
+COPY third_party third_party
+
+# Copy debug support files
+COPY debug/supervisord.conf /etc/supervisord.conf
+COPY debug/entrypoint.sh /entrypoint.sh
+COPY debug/dlv-run.sh /dlv-run.sh
+
+RUN chmod +x /entrypoint.sh /dlv-run.sh
+
+# Ports:
+# 6565 - gRPC Server
+# 8000 - gRPC Gateway HTTP
+# 8080 - Prometheus metrics
+# 2345 - Delve debugger
+# 22   - SSH
+EXPOSE 6565 8000 8080 2345 22
+
+ENTRYPOINT ["/entrypoint.sh"]

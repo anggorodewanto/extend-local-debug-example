@@ -1,0 +1,34 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: debug/Dockerfile.debug
+    ports:
+      - "6565:6565"   # gRPC server
+      - "8080:8080"   # Prometheus metrics
+      - "8000:8000"   # gRPC Gateway HTTP
+      - "2345:2345"   # Delve debugger
+      - "2222:22"     # SSH server
+    environment:
+      - AB_CLIENT_ID=${AB_CLIENT_ID}
+      - AB_CLIENT_SECRET=${AB_CLIENT_SECRET}
+      - AB_BASE_URL=${AB_BASE_URL}
+      - AB_NAMESPACE=${AB_NAMESPACE}
+      - PLUGIN_GRPC_SERVER_AUTH_ENABLED
+      - OTEL_EXPORTER_ZIPKIN_ENDPOINT=http://host.docker.internal:9411/api/v2/spans
+      - OTEL_SERVICE_NAME=ExtendServiceExtensionServerGo
+      - BASE_PATH
+      # Debug-specific settings
+      - DLV_PORT=2345
+      # Optional: Set AUTHORIZED_KEYS to use SSH key auth instead of password
+      # - AUTHORIZED_KEYS=ssh-rsa AAAAB3... your-email@example.com
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    # Security capabilities needed for debugging
+    cap_add:
+      - SYS_PTRACE
+    security_opt:
+      - seccomp:unconfined
+    # volumes:
+    #   # Optional: Mount SSH public keys
+    #   - ./debug/authorized_keys:/etc/debug-keys/authorized_keys:ro
